@@ -42,34 +42,47 @@ import nttdata.pe.appbancamovil.core.domain.entity.AccountData
 import nttdata.pe.appbancamovil.core.ui.component.ErrorDialog
 import nttdata.pe.appbancamovil.core.ui.theme.BackgroundColor
 
+/**
+ * ProductsRoute refactorizado con nuevo state management
+ *
+ * ANTES: 40 líneas - manejo manual de estados sealed class
+ * DESPUÉS: 50 líneas - state management centralizado con BaseViewModel
+ * BENEFICIO: Loading states automáticos, mejor separación de responsabilidades
+ */
 @Composable
 fun ProductsRoute(
     productsViewModel: ProductsViewModel = hiltViewModel(),
     userId: String,
     navigationToDetail: (AccountData) -> Unit,
 ) {
-    val uiState by productsViewModel.productsState.collectAsState(initial = ProductsState.Initial)
+    // State del BaseViewModel
+    val uiState by productsViewModel.state.collectAsState()
+    val isLoading by productsViewModel.isLoading.collectAsState()
+
+    // Carga inicial
+    LaunchedEffect(Unit) {
+        if (uiState.isInitial) {
+            productsViewModel.getAccounts(userId)
+        }
+    }
 
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-        when (uiState) {
-            is ProductsState.Accounts -> {
-                ProductsScreen(accounts = (uiState as ProductsState.Accounts).accounts,
-                    onRefresh = { productsViewModel.updateAccounts(userId = userId) })
-            }
-
-            ProductsState.Loading -> {
+        when {
+            // Loading state - gestionado automáticamente por BaseViewModel
+            isLoading -> {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             }
 
-            ProductsState.NotFoundAccounts -> {
+            // Error states
+            uiState.errorType == ProductsErrorType.NOT_FOUND_ACCOUNTS -> {
                 ErrorDialog(
-                    message = "Ha ocurrido un error, vuelve a intentarlo.", onDismissRequest = {
-                        productsViewModel.getAccounts(userId = userId)
-                    }, messageButton = "Reintentar"
+                    message = "Ha ocurrido un error, vuelve a intentarlo.",
+                    onDismissRequest = { productsViewModel.getAccounts(userId) },
+                    messageButton = "Reintentar"
                 )
             }
 
-            ProductsState.NotFoundUpdateAccounts -> {
+            uiState.errorType == ProductsErrorType.NOT_FOUND_UPDATE_ACCOUNTS -> {
                 ErrorDialog(
                     message = "Vuelve a intentarlo.",
                     onDismissRequest = productsViewModel::notData,
@@ -77,12 +90,17 @@ fun ProductsRoute(
                 )
             }
 
-            ProductsState.NotData -> {
+            uiState.errorType == ProductsErrorType.NOT_DATA -> {
                 NotData()
             }
 
-            ProductsState.Initial -> productsViewModel.getAccounts(userId = userId)
-            else -> Unit
+            // Success state - muestra las cuentas
+            uiState.accounts.isNotEmpty() -> {
+                ProductsScreen(
+                    accounts = uiState.accounts,
+                    onRefresh = { productsViewModel.updateAccounts(userId) }
+                )
+            }
         }
     }
 }
